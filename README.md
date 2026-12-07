@@ -22,7 +22,9 @@ to the shop wall.
 - Honors per-part grain direction, including rotating a part 90 degrees when the
   grain requires it.
 - Groups parts by thickness so a 3/4 in part is never assigned to a 1 in board.
-- Chooses the cheapest board that fits when prices are supplied.
+- Searches several board-priority orders and keeps the plan with the least waste
+  by default; `--objective cost` switches to the lowest material cost when prices
+  are supplied.
 - Reports unplaced parts instead of silently producing an impossible plan.
 - Writes Markdown for humans and JSON for scripts.
 - Optionally asks a local Ollama model to explain where the waste comes from.
@@ -89,6 +91,16 @@ Override the kerf or units stored in the JSON file:
 python -m woodcut --input examples/parts.json --kerf 0.09375 --units in
 ```
 
+Ask for the cheapest material mix instead of the least waste:
+
+```bash
+python -m woodcut --input examples/parts.json --objective cost --format markdown
+```
+
+The default objective is `waste`, which minimizes purchased board area. `cost`
+uses board prices when they are supplied and falls back to board area when a used
+board has no price.
+
 The command exits with code `0` when every part is placed, `1` for invalid input,
 and `2` when the plan is valid but some parts could not be placed. A written plan
 is still produced in the `2` case so you can see what failed.
@@ -109,6 +121,14 @@ Examples:
 
 For `--board`, leave `QTY` blank or use `unlimited` for no supply cap. Prices are
 per board. Grain values are `length`, `width`, or `none`.
+
+### Worked example
+
+`examples/parts.json` is a small walnut bench: a seat, two aprons, four legs, a
+stretcher, and a shelf. With the included board list and a `0.125` in kerf,
+`woodcut` places all 9 parts on one `96 x 24 x 0.75` in board, reports 20.1%
+waste, and estimates $180 in material. The Markdown plan then gives four rip
+strips and a left-to-right crosscut sequence for each strip.
 
 ## Input JSON format
 
@@ -158,8 +178,8 @@ constraints.
 - `width` - the part's width follows the grain.
 - `none` - the part may be rotated either way.
 
-When a part must be rotated to follow grain, the Markdown plan says so and the
-JSON placement has `"rotated": true`.
+When a part is rotated, the Markdown plan says whether it was rotated to follow
+grain or for a better fit, and the JSON placement has `"rotated": true`.
 
 ## Kerf rules
 
@@ -180,8 +200,33 @@ The Markdown report includes:
 - unplaced parts with a reason;
 - deterministic tradeoff notes, plus an optional AI explanation.
 
-The JSON report has the same information in a stable structure: `summary`,
-`boards`, `placements`, `shelves`, `unplaced`, and `tradeoffs`.
+The JSON report has the same information in a stable structure: `objective`,
+`strategy`, `summary`, `boards`, per-board `placements`, `shelves`, and
+human-readable `steps`, plus `unplaced` and `tradeoffs`.
+
+### Reading coordinates and steps
+
+Each board uses `x` along the board length and `y` across the board width, with
+the origin at the lower-left corner. A "strip" is a lengthwise rip whose width is
+measured across the board; a "crosscut" moves left to right along that strip. The
+steps list the rip width, the starting `y`, each crosscut length, the finished
+part size, and any blank that must be ripped narrower after crosscutting. Offcut
+notes show what remains at the end of a strip and below the last strip.
+
+## Troubleshooting
+
+- **A part is unplaced.** Read the reason in the report. Common fixes are adding
+  board quantity, choosing a wider or longer board, matching the board thickness
+  exactly, or relaxing `part.grain` if the grain requirement was too strict.
+- **Waste is higher than expected.** Try `--objective waste` (the default), add a
+  second board width to the JSON, or split a large part across a different board
+  list. A shelf packer is conservative around grain and kerf.
+- **The AI explanation did not appear.** The plan is still valid. Start Ollama,
+  pull the model, or check `--llm-url`. The command prints a warning and keeps the
+  deterministic tradeoff notes.
+- **The numbers look like they use the wrong unit.** `units` is only a label.
+  Enter every dimension in the same unit; `woodcut` does not convert inches to
+  centimeters or millimeters.
 
 ## Optional AI explanation (Ollama or any OpenAI-compatible endpoint)
 
@@ -239,25 +284,35 @@ python -m pytest -q
 ```
 
 It covers validation, kerf accounting, grain rotation, thickness matching, board
-supply limits, shelf growth, Markdown/JSON output, CLI exit codes, and the optional
-explanation client.
+supply limits, shelf growth, board-order strategy selection, physical placement
+invariants (no overlaps, no out-of-bounds parts, kerf gaps), Markdown/JSON output,
+CLI exit codes, and the optional explanation client.
 
 ## How the optimizer works
 
 Parts are flattened by quantity and sorted by area, then packed with a shelf
 heuristic. Each board is filled left to right in strips; a part may reuse an open
 strip when it fits, the bottom strip may grow wider to accept a wider part, and a
-new strip or board is opened only when needed. When prices are present, the
-cheapest board that fits is preferred; otherwise the smallest board area wins.
+new strip or board is opened only when needed.
 
-This is a fast heuristic, not a mathematical proof of the global optimum. It is
-designed for a garage shop, not a production CNC nest. See the limitations below.
+The planner does not commit to one board order. It tries several priority orders
+(cheapest board first, lowest cost per area, smallest board first, largest board
+first, and each board type first) and scores the finished plans. The default
+`waste` objective prefers plans with fewer unplaced parts, then less purchased
+board area, then fewer boards. The `cost` objective prefers fewer unplaced parts,
+then lower total price when every used board has a price. This strategy search
+catches cases where one wide board is better than two narrow boards, or where two
+cheap boards beat one expensive one.
+
+Each individual order still uses a greedy shelf pack. This is not a mathematical
+proof of the global optimum, and it is not a production CNC nest. See the
+limitations below.
 
 ## Limitations
 
 - Rectangular parts only. No curves, angles, dados, or joinery allowances.
-- One board type is chosen greedily at a time; the result can be improved by
-  trying a different board list by hand.
+- A limited set of board-priority orders is searched; each order is still a greedy
+  shelf pack, so a different board list can sometimes improve the result.
 - Grain is treated as a binary direction. Figured or bookmatched stock needs a
   human check.
 - Thickness must match exactly between a part and a board. Planing or resawing is

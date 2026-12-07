@@ -123,6 +123,15 @@ def build_parser() -> argparse.ArgumentParser:
         default="markdown",
         help="output format (default: markdown)",
     )
+    parser.add_argument(
+        "--objective",
+        choices=("waste", "cost"),
+        default="waste",
+        help=(
+            "optimization goal: minimize board area/waste (default) or material "
+            "cost when board prices are supplied"
+        ),
+    )
     parser.add_argument("--output", "-o", metavar="FILE", help="write to FILE instead of stdout")
     parser.add_argument(
         "--explain",
@@ -191,7 +200,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         project = _project_from_args(args)
-        result = optimize(project)
+        result = optimize(project, objective=args.objective)
     except ValidationError as exc:
         print(f"woodcut: error: {exc}", file=sys.stderr)
         return 1

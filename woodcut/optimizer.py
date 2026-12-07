@@ -84,6 +84,8 @@ class OptimizationResult:
     project: Project
     bins: List[Bin]
     unplaced: List[Unplaced]
+    objective: str = "waste"
+    strategy: str = "waste-first"
 
     @property
     def part_count(self) -> int:
@@ -231,9 +233,79 @@ def _start_new_shelf(bin_: Bin, part: Part, label: str, along_length: float, alo
     return placement
 
 
-def optimize(project: Project, kerf: Optional[float] = None) -> OptimizationResult:
-    """Pack every part into the available boards, minimizing boards/waste greedily."""
+def _board_orders(project: Project) -> List[Tuple[str, Tuple[int, ...]]]:
+    """Candidate board-priority orders for the packing strategies."""
 
+    indexed = list(enumerate(project.boards))
+    orders: List[Tuple[str, Tuple[int, ...]]] = []
+    seen = set()
+
+    def add(name: str, sequence: List[Tuple[int, Board]]) -> None:
+        order = tuple(index for index, _ in sequence)
+        if order in seen:
+            return
+        seen.add(order)
+        orders.append((name, order))
+
+    add(
+        "cheapest-board-first",
+        sorted(indexed, key=lambda item: (item[1].unit_cost, item[1].area, item[0])),
+    )
+    add(
+        "cost-per-area-first",
+        sorted(
+            indexed,
+            key=lambda item: (
+                item[1].unit_cost / item[1].area,
+                item[1].area,
+                item[0],
+            ),
+        ),
+    )
+    add(
+        "smallest-board-first",
+        sorted(indexed, key=lambda item: (item[1].area, item[1].unit_cost, item[0])),
+    )
+    add(
+        "largest-board-first",
+        sorted(indexed, key=lambda item: (-item[1].area, item[1].unit_cost, item[0])),
+    )
+    for index, board in indexed:
+        rest = sorted(
+            [item for item in indexed if item[0] != index],
+            key=lambda item: (-item[1].area, item[1].unit_cost, item[0]),
+        )
+        add(f"{board.name}-first", [(index, board)] + rest)
+    return orders
+
+
+def _result_score(result: OptimizationResult, objective: str) -> Tuple[float, ...]:
+    if objective == "cost":
+        cost = result.estimated_cost
+        cost_value = cost if cost is not None else result.board_area
+        return (
+            float(result.unplaced_count),
+            float(cost_value),
+            float(result.waste_area),
+            float(result.board_count),
+        )
+    return (
+        float(result.unplaced_count),
+        float(result.waste_area),
+        float(result.board_count),
+        float(result.estimated_cost or 0.0),
+    )
+
+
+def optimize(
+    project: Project,
+    kerf: Optional[float] = None,
+    objective: str = "waste",
+) -> OptimizationResult:
+    """Try several board orders and keep the best waste or cost result."""
+
+    if objective not in {"waste", "cost"}:
+        raise ValueError("objective must be 'waste' or 'cost'")
     if kerf is not None:
         project = Project(
             parts=project.parts,
@@ -243,6 +315,22 @@ def optimize(project: Project, kerf: Optional[float] = None) -> OptimizationResu
             source=project.source,
         )
 
+    best: Optional[Tuple[Tuple[float, ...], OptimizationResult]] = None
+    for strategy, order in _board_orders(project):
+        candidate = _pack(project, order, objective, strategy)
+        score = _result_score(candidate, objective)
+        if best is None or score < best[0]:
+            best = (score, candidate)
+    assert best is not None
+    return best[1]
+
+
+def _pack(
+    project: Project,
+    board_order: Tuple[int, ...],
+    objective: str,
+    strategy: str,
+) -> OptimizationResult:
     instances: List[Tuple[Part, str]] = []
     for part in project.parts:
         for instance in range(1, part.quantity + 1):
@@ -361,27 +449,39 @@ def optimize(project: Project, kerf: Optional[float] = None) -> OptimizationResu
             continue
 
         new_board = None
-        for index, board in matching:
+        for index in board_order:
+            board = project.boards[index]
+            if abs(board.thickness - part.thickness) > EPS:
+                continue
             if board.quantity is not None and created[index] >= board.quantity:
                 continue
+            best_orientation = None
             for along_length, along_width, rotated in candidate_orientations(
                 part, board
             ):
                 if not _fits(along_length, along_width, board):
                     continue
-                score = (board.unit_cost, board.area, index)
-                if new_board is None or score < new_board[0]:
-                    new_board = (
+                score = (along_width, along_length, rotated)
+                if best_orientation is None or score < best_orientation[0]:
+                    best_orientation = (
                         score,
-                        index,
-                        board,
                         along_length,
                         along_width,
                         rotated,
                     )
+            if best_orientation is not None:
+                _, along_length, along_width, rotated = best_orientation
+                new_board = (
+                    index,
+                    board,
+                    along_length,
+                    along_width,
+                    rotated,
+                )
+                break
 
         if new_board is not None:
-            _, index, board, along_length, along_width, rotated = new_board
+            index, board, along_length, along_width, rotated = new_board
             created[index] += 1
             bin_ = Bin(
                 board=board,
@@ -405,4 +505,10 @@ def optimize(project: Project, kerf: Optional[float] = None) -> OptimizationResu
             reason = "the available supply of matching boards is exhausted"
         unplaced.append(Unplaced(part, label, reason))
 
-    return OptimizationResult(project=project, bins=bins, unplaced=unplaced)
+    return OptimizationResult(
+        project=project,
+        bins=bins,
+        unplaced=unplaced,
+        objective=objective,
+        strategy=strategy,
+    )

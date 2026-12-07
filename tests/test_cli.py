@@ -172,3 +172,23 @@ def test_parse_specs():
     assert board.quantity is None
     assert board.price == 50.0
     assert board.grain == "width"
+
+
+def test_cli_accepts_cost_objective(tmp_path, capsys):
+    path = write_project(tmp_path)
+    assert (
+        cli.main(
+            [
+                "--input",
+                str(path),
+                "--format",
+                "json",
+                "--objective",
+                "cost",
+            ]
+        )
+        == 0
+    )
+    data = json.loads(capsys.readouterr().out)
+    assert data["objective"] == "cost"
+    assert data["summary"]["objective"] == "cost"

@@ -65,6 +65,7 @@ def build_prompt(result: OptimizationResult) -> str:
     lines = [
         "Explain this woodworking cut-list plan to a hobby woodworker in plain English.",
         f"Units: {units}. Kerf: {result.project.kerf} {units}.",
+        f"Optimization objective: {result.objective}.",
         f"Parts requested: {result.part_count}. Placed: {result.packed_count}. "
         f"Unplaced: {result.unplaced_count}.",
         f"Boards used: {result.board_count}. Board area: {result.board_area:.3f} {units}^2. "

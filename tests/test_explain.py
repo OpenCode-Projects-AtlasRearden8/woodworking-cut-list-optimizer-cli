@@ -61,6 +61,7 @@ def test_chat_completions_url_accepts_base_or_full_url():
 def test_build_prompt_includes_plan_facts():
     prompt = explain.build_prompt(sample_result())
     assert "woodworking cut-list plan" in prompt
+    assert "Optimization objective: waste" in prompt
     assert "Kerf: 0.125 in" in prompt
     assert "Board 1: Pine" in prompt
     assert "Estimated material cost: $42.00" in prompt

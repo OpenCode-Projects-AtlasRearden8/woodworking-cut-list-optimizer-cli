@@ -111,3 +111,64 @@ def test_local_tradeoffs_flags_zero_kerf_and_unplaced():
     items = local_tradeoffs(optimize(unplaced))
     assert any("could not be placed" in item for item in items)
     assert any("incomplete" in item for item in items)
+
+
+def test_grain_wording_for_crossgrain_boards():
+    project = Project(
+        parts=[Part(name="Rail", length=12, width=20, thickness=1, grain="length")],
+        boards=[
+            Board(
+                name="Crossgrain",
+                length=96,
+                width=24,
+                thickness=1,
+                grain="width",
+            )
+        ],
+        kerf=0.125,
+        units="in",
+    )
+    result = optimize(project)
+    text = to_markdown(result)
+    assert "- Grain: runs across the 24 in width." in text
+    assert "Keep the grain running across the 24 in board width." in text
+    assert "runs along the 96 in length" not in text
+
+
+def test_json_includes_human_readable_board_steps():
+    data = to_dict(sample_result())
+    steps = data["boards"][0]["steps"]
+    assert isinstance(steps, list)
+    assert any("Rip strip" in step or "full board width" in step for step in steps)
+    assert any("Seat" in step for step in steps)
+    assert all("**" not in step for step in steps)
+
+
+def test_json_records_objective_and_strategy():
+    data = to_dict(sample_result())
+    assert data["objective"] == "waste"
+    assert data["strategy"]
+    assert data["summary"]["objective"] == "waste"
+    assert data["summary"]["strategy"] == data["strategy"]
+
+
+def test_rotation_note_distinguishes_grain_from_fit():
+    free = Project(
+        parts=[Part(name="Free", length=4, width=8, thickness=1, grain="none")],
+        boards=[Board(name="Stock", length=10, width=5, thickness=1, grain="length")],
+        kerf=0.125,
+        units="in",
+    )
+    free_text = to_markdown(optimize(free))
+    assert "Rotated 90 degrees for a better fit." in free_text
+    assert "Rotated 90 degrees to honor grain direction." not in free_text
+
+    grain = Project(
+        parts=[Part(name="Grain", length=4, width=8, thickness=1, grain="width")],
+        boards=[Board(name="Stock", length=10, width=5, thickness=1, grain="length")],
+        kerf=0.125,
+        units="in",
+    )
+    grain_text = to_markdown(optimize(grain))
+    assert "Rotated 90 degrees to honor grain direction." in grain_text
+    assert "Rotated 90 degrees for a better fit." not in grain_text

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Optional
 
+from .models import Board
 from .optimizer import EPS, Bin, OptimizationResult, Placement, Shelf
 
 
@@ -32,6 +33,22 @@ def _part_dims(placement: Placement, units: str) -> str:
         placement.part.thickness,
         units,
     )
+
+
+def _grain_phrase(board: Board, units: str) -> str:
+    if board.grain == "width":
+        return f"runs across the {fmt(board.width)} {units} width"
+    if board.grain == "none":
+        return "is not constrained"
+    return f"runs along the {fmt(board.length)} {units} length"
+
+
+def _grain_instruction(board: Board, units: str) -> str:
+    if board.grain == "width":
+        return f"Keep the grain running across the {fmt(board.width)} {units} board width."
+    if board.grain == "none":
+        return "Grain direction is not constrained."
+    return f"Keep the grain running along the {fmt(board.length)} {units} board length."
 
 
 def local_tradeoffs(result: OptimizationResult) -> List[str]:
@@ -73,8 +90,8 @@ def local_tradeoffs(result: OptimizationResult) -> List[str]:
     )
     if rotated:
         items.append(
-            f"{rotated} part(s) are rotated 90 degrees to follow grain; confirm the "
-            "orientation on each blank before cutting joinery."
+            f"{rotated} part(s) are rotated 90 degrees; confirm the grain direction "
+            "and figure on each blank before cutting joinery."
         )
     if result.waste_percent >= 25 and not result.unplaced:
         items.append(
@@ -97,6 +114,7 @@ def _summary_markdown(result: OptimizationResult) -> List[str]:
     lines.append(f"| Parts requested | {result.part_count} |")
     lines.append(f"| Parts placed | {result.packed_count} |")
     lines.append(f"| Unplaced parts | {result.unplaced_count} |")
+    lines.append(f"| Optimization goal | {result.objective} |")
     lines.append(f"| Boards to buy | {result.board_count} |")
     lines.append(f"| Board area | {_area(result.board_area)} {units}^2 |")
     lines.append(f"| Part area | {_area(result.part_area)} {units}^2 |")
@@ -127,13 +145,13 @@ def _shelf_steps(bin_: Bin, shelf: Shelf, shelf_number: int, units: str) -> List
     if shelf.height >= board.width - EPS:
         lines.append(
             f"**Use the full board width for strip {shelf_number}.** "
-            f"Start at y = {fmt(shelf.y)} {units}."
+            f"Start at y = {fmt(shelf.y)} {units}. {_grain_instruction(board, units)}"
         )
     else:
         lines.append(
             f"**Rip strip {shelf_number}:** set the rip fence to "
             f"{fmt(shelf.height)} {units}, starting at y = {fmt(shelf.y)} {units}. "
-            f"Keep the grain running along the {fmt(board.length)} {units} board length."
+            f"{_grain_instruction(board, units)}"
         )
     lines.append(f"**Crosscut strip {shelf_number}** from left to right:")
     for placement in sorted(shelf.placements, key=lambda item: item.x):
@@ -141,7 +159,10 @@ def _shelf_steps(bin_: Bin, shelf: Shelf, shelf_number: int, units: str) -> List
         if placement.width < shelf.height - EPS:
             note = f" Rip the blank to {fmt(placement.width)} {units} after crosscutting."
         if placement.rotated:
-            note += " Rotated 90 degrees to honor grain direction."
+            if placement.part.grain == "none" or board.grain == "none":
+                note += " Rotated 90 degrees for a better fit."
+            else:
+                note += " Rotated 90 degrees to honor grain direction."
         lines.append(
             f"- {placement.label}: crosscut {fmt(placement.length)} {units}; "
             f"finished {_part_dims(placement, units)} at "
@@ -151,10 +172,29 @@ def _shelf_steps(bin_: Bin, shelf: Shelf, shelf_number: int, units: str) -> List
     if remaining_length > EPS:
         lines.append(
             f"- Offcut at the end of strip {shelf_number}: "
-            f"{fmt(remaining_length)} {units} long."
+            f"{fmt(remaining_length)} {units} long (before kerf)."
         )
     lines.append("")
     return lines
+
+
+def _board_steps(bin_: Bin, units: str) -> List[str]:
+    board = bin_.board
+    lines: List[str] = []
+    for index, shelf in enumerate(bin_.shelves, start=1):
+        lines.extend(_shelf_steps(bin_, shelf, index, units))
+    below = board.width - bin_.last_shelf_bottom
+    if below > EPS:
+        lines.append(
+            f"Remaining board width below the strips: about {fmt(below)} {units} "
+            f"(before kerf)."
+        )
+        lines.append("")
+    return lines
+
+
+def _plain_step(line: str) -> str:
+    return line.replace("**", "").strip().lstrip("- ").strip()
 
 
 def _board_markdown(bin_: Bin, units: str) -> List[str]:
@@ -168,20 +208,12 @@ def _board_markdown(bin_: Bin, units: str) -> List[str]:
         f"- Used area: {_area(bin_.used_area)} {units}^2",
         f"- Waste: {_area(bin_.waste_area)} {units}^2 "
         f"({fmt(bin_.waste_percent, 1)}%)",
-        f"- Grain: runs along the {fmt(board.length)} {units} length.",
+        f"- Grain: {_grain_phrase(board, units)}.",
         "",
         "### Cutting steps",
         "",
     ]
-    for index, shelf in enumerate(bin_.shelves, start=1):
-        lines.extend(_shelf_steps(bin_, shelf, index, units))
-    below = board.width - bin_.last_shelf_bottom
-    if below > EPS:
-        lines.append(
-            f"Remaining board width below the strips: about {fmt(below)} {units} "
-            f"(before kerf)."
-        )
-        lines.append("")
+    lines.extend(_board_steps(bin_, units))
     return lines
 
 
@@ -284,6 +316,11 @@ def to_dict(result: OptimizationResult, explanation: Optional[str] = None) -> Di
                 "waste_percent": bin_.waste_percent,
                 "shelves": shelves,
                 "placements": placements,
+                "steps": [
+                    _plain_step(line)
+                    for line in _board_steps(bin_, units)
+                    if line.strip()
+                ],
             }
         )
 
@@ -291,6 +328,8 @@ def to_dict(result: OptimizationResult, explanation: Optional[str] = None) -> Di
         "generator": "woodcut",
         "units": units,
         "kerf": result.project.kerf,
+        "objective": result.objective,
+        "strategy": result.strategy,
         "summary": {
             "part_count": result.part_count,
             "packed_count": result.packed_count,
@@ -303,6 +342,8 @@ def to_dict(result: OptimizationResult, explanation: Optional[str] = None) -> Di
             "waste_percent": result.waste_percent,
             "estimated_cost": result.estimated_cost,
             "board_type_counts": result.board_type_counts(),
+            "objective": result.objective,
+            "strategy": result.strategy,
         },
         "boards": boards,
         "unplaced": [

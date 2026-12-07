@@ -1,6 +1,6 @@
 """woodcut: local cut-list optimizer for hobby woodworkers."""
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from .models import Board, Part, Project, ValidationError, load_project, project_from_mapping
 from .optimizer import OptimizationResult, optimize
