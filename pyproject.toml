@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "woodcut"
+version = "1.0.0"
+description = "Local cut-list optimizer for hobby woodworkers with kerf and grain awareness"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { file = "LICENSE" }
+authors = [{ name = "Asdale Dynamics, LLC" }]
+dependencies = []
+
+[project.scripts]
+woodcut = "woodcut.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["woodcut*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+target-version = "py39"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

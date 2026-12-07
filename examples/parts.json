@@ -1,0 +1,71 @@
+{
+  "units": "in",
+  "kerf": 0.125,
+  "parts": [
+    {
+      "name": "Bench seat",
+      "length": 48,
+      "width": 12,
+      "thickness": 0.75,
+      "quantity": 1,
+      "grain": "length",
+      "material": "walnut"
+    },
+    {
+      "name": "Apron",
+      "length": 42,
+      "width": 4,
+      "thickness": 0.75,
+      "quantity": 2,
+      "grain": "length",
+      "material": "walnut"
+    },
+    {
+      "name": "Leg",
+      "length": 30,
+      "width": 3.5,
+      "thickness": 0.75,
+      "quantity": 4,
+      "grain": "length",
+      "material": "walnut"
+    },
+    {
+      "name": "Stretcher",
+      "length": 36,
+      "width": 3,
+      "thickness": 0.75,
+      "quantity": 1,
+      "grain": "length",
+      "material": "walnut"
+    },
+    {
+      "name": "Shelf",
+      "length": 40,
+      "width": 10,
+      "thickness": 0.75,
+      "quantity": 1,
+      "grain": "length",
+      "material": "walnut"
+    }
+  ],
+  "boards": [
+    {
+      "name": "Walnut 4/4 S2S",
+      "length": 96,
+      "width": 12,
+      "thickness": 0.75,
+      "quantity": 4,
+      "price": 95.0,
+      "grain": "length"
+    },
+    {
+      "name": "Walnut 4/4 wide",
+      "length": 96,
+      "width": 24,
+      "thickness": 0.75,
+      "quantity": 2,
+      "price": 180.0,
+      "grain": "length"
+    }
+  ]
+}
